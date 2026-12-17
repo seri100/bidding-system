@@ -46,6 +46,9 @@ def merge(row, groups):
      row["ntceSpecFileNm%d" % slot] = item.get("atchFileNm", "")
  return row
 def install(request, log):
+ # API_FAILURE_CONTEXT_20261217
+ from g2b_error_context import contextual_request as _n_data_contextual_request
+ request = _n_data_contextual_request(request)
  cache = {}
  def supplemental(params):
   query = {k: params[k] for k in ("serviceKey", "inqryDiv", "inqryBgnDt", "inqryEndDt",

@@ -12,3 +12,4 @@
 
 - [백업 경로·키 위치·추가 복구 시험](RECOVERY_DRILL_20261112.md)
 - [2026-11-15 Pi 장애 점검·조치 기록](incidents/PI_INCIDENT_20261115.md)
+- [2026-12-17 실제 API 실패 주소 전달 보완](incidents/API_FAILURE_CONTEXT_20261217.md)
