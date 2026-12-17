@@ -1,0 +1,71 @@
+--- a/kakao_send_tb0485.py
++++ b/kakao_send_tb0485.py
+@@ -52,6 +52,68 @@
+ 
+ 
+ 
++    # GOODS_AWARD_LABEL_V1
++    # 물품 구간은 낙찰방법세부기준 원문만 사용한다.
++    goods_standard = (
++        "물품의평가기준" in text
++        or "물품구매" in text
++        or "물품제조" in text
++    )
++    if goods_standard:
++        if "지방자치단체입찰시낙찰자결정기준" in text:
++            goods_agency = "지자체"
++        elif (
++            "조달청물품구매" in text
++            and ("적격심사" in text or "계약이행능력심사" in text)
++        ):
++            goods_agency = "조달"
++        elif "조달청물품제조" in text and "적격심사" in text:
++            goods_agency = "조달"
++        else:
++            return unchanged("물품 기준명 미지원")
++
++        # 예: 10억원 이상, 10억원 미만, 2억1천만원, 고시금액.
++        goods_amount = r"(?:\d+억(?:원|\d+천만원)?|\d+만원|고시금액)"
++        goods_prefix = r"추정가격(?:이|은)?[:：]?"
++        goods_sep = r"(?:(?:이고|이며|및)|[,·ㆍ~∼～/＿_－—–\-])*"
++        goods_pair = re.search(
++            goods_prefix + "(" + goods_amount + r")(이상|미만)"
++            + goods_sep + "(" + goods_amount + r")(이상|미만)",
++            text,
++        )
++
++        def goods_short(amount):
++            return amount[:-1] if amount.endswith("억원") else amount
++
++        if goods_pair:
++            a, ad, b, bd = goods_pair.groups()
++            if ad == bd or a == b:
++                return unchanged("물품 구간 해석 불가")
++            lower, upper = (a, b) if ad == "이상" else (b, a)
++            goods_band = "{}이상_{}미만".format(
++                goods_short(lower), goods_short(upper))
++        else:
++            goods_one = re.search(
++                goods_prefix + "(" + goods_amount + r")(이상|미만)", text)
++            if not goods_one:
++                return unchanged("물품 추정가격 구간 해석 불가")
++            # 비정형 범위를 단일 구간으로 잘못 축약하지 않는다.
++            if re.search(goods_amount + r"(이상|미만)", text[goods_one.end():]):
++                return unchanged("물품 복합 구간 해석 불가")
++            amt, direction = goods_one.groups()
++            goods_band = goods_short(amt) + direction
++
++        label = "{} {} 물품".format(goods_agency, goods_band)
++        title = re.sub(
++            r"(?:\s*/\s*(?:지자체|조달)\s*(?:"
++            r"(?:\d+억(?:\d+천만원)?|\d+만원|고시금액)\s*(?:이상|미만)"
++            r"(?:_\s*(?:\d+억(?:\d+천만원)?|\d+만원|고시금액)\s*(?:이상|미만))?"
++            r"(?:\s*물품)?|종합심사)\s*)+$",
++            "", title
++        ).rstrip()
++        print("[AWARD_LABEL] bid={} label={}".format(bid_no, label))
++        return title + "/" + label
++
+     # PROCUREMENT_COMPREHENSIVE_LABEL_V1
+ 
+     if "조달청공사계약종합심사낙찰제심사세부기준" in text:
