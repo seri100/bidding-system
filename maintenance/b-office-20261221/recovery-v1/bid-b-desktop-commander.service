@@ -1,0 +1,18 @@
+[Unit]
+Description=B office Desktop Commander remote access (bidadmin)
+Wants=network-online.target
+After=network-online.target tailscaled.service
+StartLimitIntervalSec=0
+[Service]
+Type=simple
+User=bidadmin
+Group=bidadmin
+Environment=HOME=/home/bidadmin
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+WorkingDirectory=/home/bidadmin
+ExecStart=/home/bidadmin/bid-sync/recovery-v1/remote-agent.sh
+Restart=always
+RestartSec=90
+TimeoutStopSec=25
+[Install]
+WantedBy=multi-user.target
