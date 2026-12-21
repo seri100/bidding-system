@@ -9,6 +9,7 @@ This directory contains recovery controls for the B-side NO_SEND validators.
 - Failure retries are bounded by the service start limit and backoff; the next regular timer is the fallback.
 - Remote-control agent recovery is independent from collector timers and synchronization jobs.
 - Production sending stays disabled until the separate integrity gate passes.
+- Immutable evidence may use create-once synchronization, but mutable execution and recovery-health JSON must bypass `--ignore-existing` and be atomically refreshed on the A-side copy.
 
 Validation expectations:
 
@@ -16,3 +17,5 @@ Validation expectations:
 2. No agency collector entry remains active in user cron.
 3. Remote-agent termination and automatic restart do not stop or duplicate collectors.
 4. Synchronization continues independently and preserves file hashes.
+5. After at least one health refresh, the B-side and A-side mutable-state hashes match.
+6. Repeated health snapshots continue to update rather than leaving the first copied snapshot on A.
