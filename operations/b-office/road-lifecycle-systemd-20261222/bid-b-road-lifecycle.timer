@@ -1,0 +1,12 @@
+[Unit]
+Description=Run B office Road lifecycle probe at the preserved cron cadence
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 07..21:15,45:00
+Persistent=false
+AccuracySec=1s
+RandomizedDelaySec=0
+Unit=bid-b-road-lifecycle.service
+
+[Install]
+WantedBy=timers.target

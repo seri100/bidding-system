@@ -1,0 +1,14 @@
+[Unit]
+Description=B office Road public lifecycle probe (READ_ONLY_NO_SEND)
+Wants=network-online.target
+After=network-online.target tailscaled.service
+ConditionPathExists=/home/bidadmin/bid-sync/run_road_lifecycle_readonly.sh
+
+[Service]
+Type=oneshot
+User=bidadmin
+Group=bidadmin
+WorkingDirectory=/home/bidadmin/bid-sync
+ExecStart=/bin/bash /home/bidadmin/bid-sync/run_road_lifecycle_readonly.sh
+TimeoutStartSec=300
+NoNewPrivileges=yes
