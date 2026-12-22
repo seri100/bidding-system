@@ -27,14 +27,13 @@ This note records the secret-free implementation rules for the National Railroad
 - Participation: nationwide with a mandatory Incheon local joint partner
 - Attachments: 5 of 5 saved with SHA-256 evidence
 - Official schedule: 2027-01-04 09:00 through 2027-01-06 10:00; opening 2027-01-06 11:00
-- List parity: at least three consecutive 19/19 runs with no A/B field differences
+- Post-fix scheduled B validations at 10:50, 11:05, and 11:20 each had official/list parity 19/19, A/B parity 19/19, no field differences, 5/5 attachments, and official schedule fields
 - A scheduled dispatch: one successful send at 10:45; the 11:00 scheduled rerun suppressed the same send and preserved one history key
 - A scheduled calendar sync: one event created at 10:50; readback found exactly one event and zero duplicates
-- Post-fix calendar dry run: existing event action `skip`, duplicate count zero, zero calendar mutation
-- B validation at 10:50: official 19/19, list complete, 5/5 attachments, and official schedule fields present
+- The 11:20 scheduled calendar rerun selected `skip`, created no event, and finished with zero failures
 - Two cancelled notices had no A ownership evidence and remained explicit `NO_OP_UNOWNED` with zero writes
 - The internal proof was copied to NAS and matched by SHA-256
 
 ## Remaining gate
 
-The institution remains `UNVERIFIED` and B remains `NO_SEND` until three consecutive post-fix scheduled validation runs, an owned cancellation/change positive case, and the remaining send-history/calendar lifecycle review pass. Detailed operational evidence remains on the authorized internal operations Page.
+The institution remains `UNVERIFIED` and B remains `NO_SEND` until an owned cancellation/change positive case and the remaining send-history/calendar lifecycle review pass. Detailed operational evidence remains on the authorized internal operations Page.
