@@ -22,6 +22,32 @@ def _section(text: str, title: str, marker: str = "") -> Match[str] | None:
     return matches[-1] if matches else None
 
 
+def parse_official_net_price(text: str) -> int | None:
+    """Read the official net estimated price, including the common 금 prefix."""
+    match = re.search(
+        r"추정가격\s*[:：]?\s*(?:금\s*)?(?:[₩￦]\s*)?"
+        r"([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)"
+        r"(?:\s*원|(?=\s*(?:\n|$)))",
+        text,
+    )
+    return int(match.group(1).replace(",", "")) if match else None
+
+
+def verify_vat_inclusive_source_amount(
+    text: str,
+    source_amount: object,
+    threshold: int = 1_000_000_000,
+) -> bool:
+    """Check official net price, unchanged threshold and the source VAT amount."""
+    net = parse_official_net_price(text)
+    return (
+        net is not None
+        and net >= threshold
+        and type(source_amount) is int
+        and source_amount == net * 11 // 10
+    )
+
+
 def classify_electrical_regional_joint(text: str) -> dict[str, object] | None:
     """Return a nationwide-main-bidder decision only when every guard is met."""
     qualification = _section(text, "입찰참가자격")
