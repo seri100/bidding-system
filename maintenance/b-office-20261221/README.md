@@ -21,7 +21,7 @@
 - The road lifecycle validation also runs through a systemd timer at its original weekday cadence.
 - Superseded collector and lifecycle cron entries are retained as comments for rollback and do not execute.
 - Existing flock locks, NO_SEND boundaries, timeouts, bounded restart policy, execution-state recording, and NAS synchronization remain in force.
-- The KEPCO evidence dispatcher uses a longer bounded timeout only for attachment-heavy core hash verification; other bridge steps retain the shorter default timeout.
+- The KEPCO evidence dispatcher uses a longer bounded timeout only for attachment-heavy core hash verification; timed-out child process groups are terminated before the next scheduled run, while other bridge steps retain the shorter default timeout.
 - A production schedules are unchanged until an institution passes every cutover gate.
 
 ## Deployment and recovery
