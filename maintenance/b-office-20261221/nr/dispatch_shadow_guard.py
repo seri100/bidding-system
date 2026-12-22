@@ -68,3 +68,31 @@ def history_decision(
         "pending_history_count": pending,
         "guard": guard,
     }
+
+
+def calendar_shadow_bound(
+    evidence: Mapping[str, Any],
+    *,
+    age_seconds: float,
+    max_age_seconds: float = 1800,
+) -> bool:
+    """Return True only for a recent, write-free, internally consistent proof."""
+    if age_seconds < 0 or age_seconds > max_age_seconds:
+        return False
+    if evidence.get("schema") != "nr_calendar_shadow_v1":
+        return False
+    actions = evidence.get("action_counts")
+    if not isinstance(actions, Mapping) or not actions:
+        return False
+    if set(actions) - {"skip", "skip_cancel_absent"}:
+        return False
+    if any(not isinstance(value, int) or value < 0 for value in actions.values()):
+        return False
+    if sum(actions.values()) != evidence.get("calendar_reads"):
+        return False
+    return (
+        evidence.get("calendar_writes") == 0
+        and evidence.get("duplicate_count") == 0
+        and evidence.get("time_mismatch_count") == 0
+        and evidence.get("production_ready") is False
+    )
