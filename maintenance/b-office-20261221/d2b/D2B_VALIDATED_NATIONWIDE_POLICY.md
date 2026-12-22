@@ -18,4 +18,8 @@ If the estimated price is below the threshold, either official source is incompl
 - Syntax compilation and the positive/negative decision tests passed.
 - B remains NO_SEND; this change does not authorize a cutover or provider send.
 
+## First scheduled live result
+
+The first scheduled run after the change read 1,021 official rows, retained 491 construction rows, and tested all 365 eligible latest notices with zero collection errors. All 23 active matching notices had both region and estimated price. The active positive case passed the verified nationwide branch. Document review issues fell from 25 to 4; the remaining four were already closed historical notices and remain held. Production readiness and cutover remain false.
+
 The full internal collector implementation and connection details are intentionally not published.
