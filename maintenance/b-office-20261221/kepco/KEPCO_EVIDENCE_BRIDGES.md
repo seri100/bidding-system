@@ -23,9 +23,9 @@ The dispatcher writes `KEPCO_EVIDENCE_BRIDGES_STATE_V1` atomically to local stat
 
 ## Current validation (2026-12-22 KST)
 
-The first systemd-dispatched run completed with the official list 865/865 and five candidate details. Core evidence and legacy compatibility review passed. Owned-calendar, shared-state, and cancellation-input stages remained on hold because the prior specifically owned notice is absent from the current rolling candidate batch and an active owned notice is not yet represented in the cancellation watch set.
+The owned notice `E012608427` is now retained in official lifecycle watch for 30 days after its deadline. The 2026-12-22 12:31 KST NO_SEND run expanded the source window to 21 days, read 1,334 of 1,334 official rows, rechecked the exact detail revision and official attachment metadata for all six candidates, and validated the retained bytes for 47 files. The full detail batch completed with no errors. A preceding real run correctly held on a numbered notice filename; the parser now accepts a bounded numeric prefix such as `2. 입찰공고문` and rejects unrelated names.
 
-A remains the production owner and B remains NO_SEND. Resolve the owned lifecycle coverage before cutover.
+Previously verified attachment bytes are reused only when the current native row hash, exact detail revision, official filename, size, and SHA-256 metadata all match and the retained local bytes still match their recorded SHA-256. A remains the production owner and B remains NO_SEND until the separate shared send-state and owned cancellation/change gates pass.
 
 ## Recovery
 
