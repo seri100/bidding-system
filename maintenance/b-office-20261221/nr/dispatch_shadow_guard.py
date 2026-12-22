@@ -96,3 +96,36 @@ def calendar_shadow_bound(
         and evidence.get("time_mismatch_count") == 0
         and evidence.get("production_ready") is False
     )
+
+
+def provider_dry_run_bound(
+    evidence: Mapping[str, Any],
+    *,
+    age_seconds: float,
+    expected_validation_sha256: str,
+    expected_provider_sha256: str,
+    expected_transport_sha256: str,
+    expected_target_count: int,
+    max_age_seconds: float = 1800,
+) -> bool:
+    """Require a fresh dry-run from the exact validation and private runtime."""
+    if age_seconds < 0 or age_seconds > max_age_seconds:
+        return False
+    route_count = evidence.get("route_count")
+    return (
+        evidence.get("schema") == "nr_provider_dry_run_v1"
+        and evidence.get("source_validation_sha256")
+        == expected_validation_sha256
+        and evidence.get("provider_source_sha256")
+        == expected_provider_sha256
+        and evidence.get("transport_source_sha256")
+        == expected_transport_sha256
+        and evidence.get("target_count") == expected_target_count
+        and isinstance(route_count, int)
+        and route_count > 0
+        and evidence.get("provider_dry_run_count") == route_count
+        and evidence.get("provider_network_calls") == 0
+        and evidence.get("history_writes") == 0
+        and evidence.get("calendar_writes") == 0
+        and evidence.get("production_ready") is False
+    )
