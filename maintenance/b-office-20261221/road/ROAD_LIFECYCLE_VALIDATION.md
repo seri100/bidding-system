@@ -20,6 +20,13 @@ Date: 2026-12-22 KST
 - Notification provider calls: 0
 - Calendar writes: 0
 
+## Scheduler consolidation
+
+- The lifecycle runner now uses a dedicated systemd timer at the preserved weekday 15/45-minute cadence.
+- The former cron entry is retained as a commented rollback reference; it is not active.
+- The first timer-triggered run at 14:15 KST completed successfully with exit status 0.
+- The service continues to use the existing collector lock and remains read-only/NO_SEND.
+
 ## Readiness decision
 
-This confirms that the public cancellation source and detail recheck are complete for this run. It does not authorize production cutover. A positive lifecycle case that is owned by A's send/calendar history is still required to prove the guarded change/cancel application and duplicate suppression path. Until then, A remains production and B remains `NO_SEND`.
+This confirms that the public cancellation source, detail recheck, and scheduler handoff are complete for this run. It does not authorize production cutover. A positive lifecycle case that is owned by A's send/calendar history is still required to prove the guarded change/cancel application and duplicate suppression path. Until then, A remains production and B remains `NO_SEND`.
