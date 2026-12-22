@@ -19,6 +19,13 @@ TIMERS = {
     "road": "bid-b-nosend-road.timer",
     "water": "bid-b-nosend-water.timer",
 }
+SERVICES = {
+    "d2b": "bid-b-readonly@d2b.service",
+    "nr": "bid-b-readonly@nr.service",
+    "kepco": "bid-b-readonly@kepco.service",
+    "road": "bid-b-nosend-road.service",
+    "water": "bid-b-nosend-water.service",
+}
 REQUIRED_SERVICES = (
     "bid-b-desktop-commander.service",
     "tailscaled.service",
@@ -107,12 +114,22 @@ def main() -> int:
             unit,
             ("ActiveState", "UnitFileState", "NextElapseUSecRealtime", "LastTriggerUSec"),
         )
-        timer_status[agency] = {"unit": unit, **values}
+        trigger_unit = SERVICES[agency]
+        trigger = systemd_properties(trigger_unit, ("ActiveState", "SubState"))
+        timer_status[agency] = {
+            "unit": unit,
+            "trigger_unit": trigger_unit,
+            "trigger_active_state": trigger.get("ActiveState", ""),
+            **values,
+        }
         if values.get("ActiveState") != "active":
             issues.append({"code": "TIMER_NOT_ACTIVE", "agency": agency, "unit": unit})
         if values.get("UnitFileState") != "enabled":
             issues.append({"code": "TIMER_NOT_ENABLED", "agency": agency, "unit": unit})
-        if not values.get("NextElapseUSecRealtime"):
+        if (
+            not values.get("NextElapseUSecRealtime")
+            and trigger.get("ActiveState") not in {"activating", "active"}
+        ):
             issues.append({"code": "TIMER_NO_NEXT_RUN", "agency": agency, "unit": unit})
 
     service_status: dict[str, dict[str, str]] = {}
