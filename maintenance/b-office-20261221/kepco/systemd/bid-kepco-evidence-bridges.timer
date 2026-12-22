@@ -1,0 +1,11 @@
+[Unit]
+Description=Run KEPCO B evidence bridges every two minutes
+
+[Timer]
+OnCalendar=*:0/2
+AccuracySec=5s
+Persistent=true
+Unit=bid-kepco-evidence-bridges.service
+
+[Install]
+WantedBy=timers.target
