@@ -1,0 +1,14 @@
+[Unit]
+Description=KEPCO B evidence and lifecycle bridge dispatcher
+Wants=network-online.target
+After=network-online.target
+ConditionPathIsMountPoint=/mnt/vol1
+
+[Service]
+Type=oneshot
+Environment=PYTHONUNBUFFERED=1
+TimeoutStartSec=5min
+ExecStart=/usr/bin/python3 /home/pi/bid_elec/migration-staging/run_kepco_evidence_bridges.py
+
+[Install]
+WantedBy=default.target
