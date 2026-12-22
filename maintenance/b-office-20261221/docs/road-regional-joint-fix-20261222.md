@@ -13,4 +13,6 @@ The guard now:
 
 Regression evidence used six official documents: four must be nationwide-main-bidder cases and two must remain local-only. Three adversarial variants remain local or review. Transport, calendar, and history writes were zero during the test.
 
-This correction does not by itself authorize production cutover. Scheduled NO_SEND reruns, document/hash parity, shared history, lifecycle update/cancel behavior, and rollback remain required.
+The A-side independent NO_SEND ingress policy was updated separately after it correctly rejected the new B decisions under its older province-specific rule. Its price guard now recognizes the official document's optional 금 prefix and verifies the document's net estimated price against the source VAT-inclusive amount with the existing one-billion-won threshold. The scheduled B output hash matched its NAS copy. The independent review then verified all six documents: four handover holds and two local exclusions. Its adversarial ingress suite passed 22 cases, with provider, calendar and history writes still zero.
+
+This correction does not by itself authorize production cutover. It establishes the first post-fix scheduled run only. Two more normal scheduled runs, shared delivery/calendar deduplication, an owned change/cancel case, B production-path validation, and rollback evidence remain required.
