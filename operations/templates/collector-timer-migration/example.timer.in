@@ -1,0 +1,12 @@
+[Unit]
+Description=Preserved daily collector schedule
+
+[Timer]
+OnCalendar=@REVIEWED_DAILY_CALENDAR@
+Persistent=false
+AccuracySec=1s
+RandomizedDelaySec=0
+Unit=@SERVICE_NAME@
+
+[Install]
+WantedBy=timers.target

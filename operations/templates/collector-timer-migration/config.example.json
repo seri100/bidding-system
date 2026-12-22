@@ -1,0 +1,27 @@
+{
+  "user": "example",
+  "service": "example.service",
+  "timer": "example.timer",
+  "source_dir": "/example/reviewed-units",
+  "runner_path": "/example/runner",
+  "runner_lock": "/example/runner.lock",
+  "cron_target": "0 1 * * * /example/runner # EXAMPLE",
+  "cron_marker": "# MIGRATED_EXAMPLE ",
+  "timezone": "UTC",
+  "daily_times": [
+    "01:00"
+  ],
+  "unit_sha256": {
+    "example.service": "REPLACE_WITH_REVIEWED_SHA256",
+    "example.timer": "REPLACE_WITH_REVIEWED_SHA256"
+  },
+  "preserve_timers": [
+    "other.timer"
+  ],
+  "forbid_active_timers": [
+    "legacy-example.timer"
+  ],
+  "cron_audit_roots": [
+    "/example/"
+  ]
+}

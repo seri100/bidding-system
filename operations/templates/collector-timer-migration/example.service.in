@@ -1,0 +1,15 @@
+[Unit]
+Description=Reviewed collector runner
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@GROUP@
+WorkingDirectory=@WORKDIR@
+ExecStart=@RUNNER_COMMAND@
+StandardOutput=append:@LOG_PATH@
+StandardError=append:@LOG_PATH@
+TimeoutStartSec=@REVIEWED_TIMEOUT@
+UMask=0077
