@@ -1,8 +1,9 @@
 import {getDb} from "@/db";
 import {smartInputs,smartForecasts} from "@/db/schema";
 import {desc,eq} from "drizzle-orm";
+import {readBacktest} from "@/lib/smart-backtest";
 import {forecast,calculate,numeric,time,isSuperseded,type BidRecord,type CalcInput,type PriceRule} from "@/lib/smart-bid";
-export async function readSmart(){const db=getDb();const [inputs,snapshots]=await Promise.all([db.select().from(smartInputs).limit(10000),db.select().from(smartForecasts).orderBy(desc(smartForecasts.createdAt)).limit(200)]);const all=inputs.map(r=>JSON.parse(r.payload) as BidRecord);const records=all.filter(r=>r.classification||!all.some(x=>x.number===r.number&&x.source===r.source&&x.classification));return {records,snapshots:snapshots.map(r=>({...r,payload:JSON.parse(r.payload)}))}}
+export async function readSmart(){const db=getDb();const [inputs,snapshots,backtest]=await Promise.all([db.select().from(smartInputs).limit(10000),db.select().from(smartForecasts).orderBy(desc(smartForecasts.createdAt)).limit(200),readBacktest()]);const all=inputs.map(r=>JSON.parse(r.payload) as BidRecord);const records=all.filter(r=>r.classification||!all.some(x=>x.number===r.number&&x.source===r.source&&x.classification));return {records,snapshots:snapshots.map(r=>({...r,payload:JSON.parse(r.payload)})),backtest}}
 function text(v:unknown,max=500){return String(v??"").trim().slice(0,max)}
 export function normalizeSmart(raw:Record<string,unknown>):BidRecord{
  const out:BidRecord={key:text(raw.key,180),number:text(raw.number,100),title:text(raw.title,300),kind:text(raw.kind,10),agency:text(raw.agency,200),industry:text(raw.industry,100),region:text(raw.region,100),deadline:text(raw.deadline,40),observedAt:text(raw.observedAt,40),sourceUrl:text(raw.sourceUrl,1000),source:text(raw.source,30),family:text(raw.family,100),baseAmount:text(raw.baseAmount,40),plannedAmount:text(raw.plannedAmount,40),aValue:text(raw.aValue,40),netCost:text(raw.netCost,40),lowerPercent:text(raw.lowerPercent,40),firstBidAmount:text(raw.firstBidAmount,40),ownRank:raw.ownRank===null||raw.ownRank===undefined?null:Number(raw.ownRank),ownBidAmount:text(raw.ownBidAmount,40),classification:text(raw.classification,30),rebid:text(raw.rebid,30),rule:null};
@@ -10,6 +11,11 @@ export function normalizeSmart(raw:Record<string,unknown>):BidRecord{
  for(const k of ["baseAmount","plannedAmount","aValue","netCost","lowerPercent","firstBidAmount","ownBidAmount"] as const)if(out[k]!==""&&numeric(out[k])===null)throw Error("분석자료 금액 확인 필요");
  if(out.plannedAmount&&time(out.deadline)>Date.now())throw Error("개찰 전 실제 예정가격을 등록할 수 없습니다");
  if(out.sourceUrl&&!out.sourceUrl.startsWith("https://"))throw Error("공식 원문 URL 확인 필요");
+ if(raw.priceRegime&&typeof raw.priceRegime==="object"){
+  const p=raw.priceRegime as Record<string,unknown>,valid=["apply","not_applicable","unknown"];
+  if(!valid.includes(String(p.a))||!valid.includes(String(p.cost)))throw Error("A값·원가 적용구분 확인 필요");
+  out.priceRegime={a:p.a as "apply"|"not_applicable"|"unknown",cost:p.cost as "apply"|"not_applicable"|"unknown",noticeDate:text(p.noticeDate,40),source:text(p.source,1000)};
+ }
  if(raw.rule&&typeof raw.rule==="object"){
   const p=raw.rule as PriceRule;
   if(!p.source?.startsWith("https://")||typeof p.uses_a!=="boolean"||[p.lower_percent,p.maximum,p.coefficient,p.center,p.cap_ratio,p.cap_score].some(v=>typeof v!=="number"||!Number.isFinite(v))||p.floor!==null&&!Number.isFinite(p.floor))throw Error("가격평가 기준 확인 필요");

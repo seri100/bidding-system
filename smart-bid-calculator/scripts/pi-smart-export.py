@@ -74,6 +74,17 @@ def export(root=ROOT):
             if profile:
                 rule = {k: profile[k] for k in ('label','family','uses_a','lower_percent','maximum','coefficient','center','floor','cap_ratio','cap_score','source','effective')}
                 rule['id'] = rule_hash + ':' + profile['label']
+            notice_date = str(meta.get('original_notice_date') or meta.get('notice_date') or '')[:10]
+            regime = {'a':'not_applicable' if job['kind']=='물품' else ('apply' if profile and profile['uses_a'] else 'not_applicable' if profile else 'unknown'),
+                      'cost':'not_applicable' if job['kind']=='물품' else 'unknown',
+                      'noticeDate':notice_date,'source':profile['source'] if profile else ''}
+            # Different legal commencement dates, only after an explicitly matched
+            # competitive rule and notice date. Unknown institutions stay unknown.
+            if job['kind']=='공사' and profile and notice_date:
+                starts={'지자체':'2023-07-12','조달청':'2020-05-27'}
+                start=starts.get(profile['family'])
+                if start:
+                    regime['cost']='apply' if notice_date>=start else 'not_applicable'
             actual = meta.get('planned_amount') if cls else None
             # Files' registered initial save time proves when labels were available.
             observed = min((at for _, at in paths), default=updated)
@@ -85,7 +96,7 @@ def export(root=ROOT):
                 aValue=number(meta.get('a_value')),netCost=number(meta.get('pure_cost_base')),
                 lowerPercent=number(meta.get('published_lower_percent') if meta.get('published_lower_percent') is not None else (profile['lower_percent'] if profile else None)),
                 rule=rule,firstBidAmount=first,ownRank=own_rank,ownBidAmount=own_amount,
-                classification=cls,rebid=rb)
+                classification=cls,rebid=rb,priceRegime=regime)
             prior = unique.get(item['key'])
             if prior is None or (not prior['plannedAmount'] and item['plannedAmount']):
                 unique[item['key']] = item
