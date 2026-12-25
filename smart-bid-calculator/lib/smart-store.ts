@@ -2,6 +2,7 @@ import {getDb} from "@/db";
 import {smartInputs,smartForecasts} from "@/db/schema";
 import {desc,eq} from "drizzle-orm";
 import {readBacktest} from "@/lib/smart-backtest";
+import {mergeSmart} from "@/lib/smart-merge";
 import {forecast,calculate,numeric,time,isSuperseded,type BidRecord,type CalcInput,type PriceRule} from "@/lib/smart-bid";
 export async function readSmart(){const db=getDb();const [inputs,snapshots,backtest]=await Promise.all([db.select().from(smartInputs).limit(10000),db.select().from(smartForecasts).orderBy(desc(smartForecasts.createdAt)).limit(200),readBacktest()]);const all=inputs.map(r=>JSON.parse(r.payload) as BidRecord);const records=all.filter(r=>r.classification||!all.some(x=>x.number===r.number&&x.source===r.source&&x.classification));return {records,snapshots:snapshots.map(r=>({...r,payload:JSON.parse(r.payload)})),backtest}}
 function text(v:unknown,max=500){return String(v??"").trim().slice(0,max)}
@@ -23,5 +24,18 @@ export function normalizeSmart(raw:Record<string,unknown>):BidRecord{
  }
  return out;
 }
-export async function upsertSmart(rows:unknown[]){if(rows.length>100)throw Error("한 번에 100건까지 등록할 수 있습니다");const records=rows.map(r=>normalizeSmart(r as Record<string,unknown>)),db=getDb();for(const r of records)await db.insert(smartInputs).values({key:r.key,payload:JSON.stringify(r),updatedAt:new Date().toISOString()}).onConflictDoUpdate({target:smartInputs.key,set:{payload:JSON.stringify(r),updatedAt:new Date().toISOString()}});return {ok:true,count:records.length}}
+export async function upsertSmart(rows:unknown[]){if(rows.length>100)throw Error("한 번에 100건까지 등록할 수 있습니다");const records=rows.map(r=>normalizeSmart(r as Record<string,unknown>)),db=getDb();for(const next of records){const [prior]=await db.select().from(smartInputs).where(eq(smartInputs.key,next.key)).limit(1);const r=mergeSmart(prior?JSON.parse(prior.payload):undefined,next);await db.insert(smartInputs).values({key:r.key,payload:JSON.stringify(r),updatedAt:new Date().toISOString()}).onConflictDoUpdate({target:smartInputs.key,set:{payload:JSON.stringify(r),updatedAt:new Date().toISOString()}});}return {ok:true,count:records.length}}
 export async function saveForecast(key:string,input:CalcInput){const {records}=await readSmart(),r=records.find(r=>r.key===key);if(!r)throw Error("공고를 찾을 수 없습니다");if(isSuperseded(r,records))throw Error("변경공고의 최신 차수를 선택해 주세요");const createdAt=new Date().toISOString();if(time(r.deadline)<=time(createdAt)||r.plannedAmount)throw Error("예측은 입찰마감 전에만 저장할 수 있습니다");const prediction=forecast(records,r,createdAt),calculation=calculate(r,input);if(calculation.errors.length||!calculation.bid)throw Error(calculation.errors.join(" / ")||"계산값 확인 필요");const id=crypto.randomUUID();await getDb().insert(smartForecasts).values({id,key,createdAt,payload:JSON.stringify({record:r,input,prediction:{...prediction,history:prediction.history.map(r=>r.key)},calculation,mode:prediction.ready&&Math.abs(Number(input.rate)-prediction.center!)<.000001?"model":"manual"})});return {ok:true,id,createdAt}}
+
+/** One immutable shadow per revision; no bid submission and no recommendation bypass. */
+export async function saveShadowForecasts(){
+ const {records}=await readSmart(),createdAt=new Date().toISOString(),now=time(createdAt),db=getDb();let count=0;
+ for(const r of records.filter(r=>!r.plannedAmount&&time(r.deadline)>now+300000&&time(r.deadline)<=now+15*86400000&&!isSuperseded(r,records)).slice(0,100)){
+  const id=`shadow-v1:${r.key}`;
+  if((await db.select({id:smartForecasts.id}).from(smartForecasts).where(eq(smartForecasts.id,id)).limit(1)).length)continue;
+  const prediction=forecast(records,r,createdAt),input:CalcInput={rate:prediction.ready?prediction.center!.toFixed(8):"100",lowerPercent:r.lowerPercent,usesA:r.kind==="공사",netCostRequired:r.kind==="공사",aApplicability:r.kind==="물품"?"not_applicable":r.priceRegime?.a??"unknown",costApplicability:r.kind==="물품"?"not_applicable":r.priceRegime?.cost??"unknown",cost:"",marginPercent:"",nonPriceScore:"",passingScore:""};
+  const calculation=calculate(r,input);
+  await db.insert(smartForecasts).values({id,key:r.key,createdAt,payload:JSON.stringify({record:r,input,prediction:{...prediction,history:prediction.history.map(r=>r.key)},calculation,mode:"shadow",strategy:prediction.ready?"model":"baseline100"})}).onConflictDoNothing();count++;
+ }
+ return count;
+}

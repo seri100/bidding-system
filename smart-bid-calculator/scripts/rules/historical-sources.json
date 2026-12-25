@@ -1,0 +1,8 @@
+{
+  "purpose": "Historical source registry; formulas require separate verified extraction and transitional-rule review",
+  "sources": [
+    {"family":"지자체","effective":"2025-07-01","sequence":"2100000258416","source":"https://www.law.go.kr/admRulLsInfoP.do?admRulSeq=2100000258416","status":"source identified; formula and transitional clauses require review"},
+    {"family":"지자체","effective":"2025-12-01","sequence":"2100000268542","source":"https://www.law.go.kr/admRulInfoP.do?admRulSeq=2100000268542","issuerSource":"https://www.mois.go.kr/frt/bbs/type001/commonSelectBoardArticle.do?bbsId=BBSMSTR_000000000061&nttId=124326","status":"source identified; formula and transitional clauses require review"},
+    {"family":"조달청","effective":"2025-12-01","priceChangeFirstNoticeDate":"2026-01-30","sequence":"2100000268978","source":"https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000268978","issuerSource":"https://www.pps.go.kr/kor/bbs/view.do?bbsSn=2512010027&key=00038","attachment":"https://www.pps.go.kr/common/fileDown.do?key=202512010025&sn=1","status":"issuer explicitly separates general commencement and price-rate commencement; formulas require extraction"}
+  ]
+}

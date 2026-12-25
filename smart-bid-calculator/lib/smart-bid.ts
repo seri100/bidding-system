@@ -80,7 +80,7 @@ export function compareOutcome(saved:{record:BidRecord;input:CalcInput;calculati
  const y=actual?ratio(actual):null,error=y===null?null:Number(saved.input.rate)-y;
  const result=(status:string,priceFirst:boolean|null=null)=>({error,absoluteError:error===null?null:Math.abs(error),status,priceFirst});
  if(!actual||y===null)return result("개찰 대기");
- if(actual.number!==saved.record.number||saved.record.classification&&(actual.classification!==saved.record.classification||actual.rebid!==saved.record.rebid))return {error:null,absoluteError:null,status:"공고·입찰분류 확인 필요",priceFirst:null};
+ if(actual.source!==saved.record.source||actual.number!==saved.record.number||saved.record.classification&&(actual.classification!==saved.record.classification||actual.rebid!==saved.record.rebid))return {error:null,absoluteError:null,status:"공고·입찰분류 확인 필요",priceFirst:null};
  const bid=won(saved.calculation.bid),planned=won(actual.plannedAmount),base=won(actual.baseAmount),lower=decimal(actual.lowerPercent),p=actual.rule;
  if(bid===null||!planned||!base||!lower)return result("공식 가격·심사기준 확인 필요");
  const aMode=actual.kind==="물품"?"not_applicable":actual.priceRegime?.a??(p?(p.uses_a?"apply":"not_applicable"):saved.input.aApplicability??"unknown");

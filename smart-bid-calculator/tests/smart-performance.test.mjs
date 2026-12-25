@@ -1,0 +1,9 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {performanceSummary,matchActual} from '../lib/smart-performance.ts';
+const record={key:'g2b:N-000::',number:'N-000',source:'g2b',kind:'공사',baseAmount:'1000',plannedAmount:'',deadline:'2026-01-02T10:00:00+09:00',classification:'',rebid:'',aValue:'',netCost:'',lowerPercent:'90',rule:null,firstBidAmount:''};
+const saved={id:'a',key:record.key,createdAt:'2026-01-01T10:00:00+09:00',payload:{record,input:{rate:'100'},calculation:{bid:null},mode:'shadow',strategy:'baseline100'}};
+test('Ambiguous lots and different providers are not matched',()=>{assert.equal(matchActual(record,[{...record,source:'other',plannedAmount:'995'}]),undefined);assert.equal(matchActual(record,[{...record,classification:'1',plannedAmount:'995'},{...record,classification:'2',plannedAmount:'995'}]),undefined)});
+test('One base notice per strategy and immutable predeadline records only',()=>{const late={...saved,id:'b',createdAt:'2026-01-03T10:00:00+09:00'};const p=performanceSummary([saved,{...saved,id:'c'},late],[{...record,plannedAmount:'995'}]);const g=p.groups['shadow:baseline100'];assert.equal(g.saved,1);assert.equal(g.paired,1);assert.equal(g.mae,.5);assert.equal(g.priceComparable,0);assert.equal(p.actualWinRate,null)});
+test('Manual scenarios and shadow baselines are evaluated separately',()=>{const p=performanceSummary([saved,{...saved,id:'m',payload:{...saved.payload,mode:'manual'}}],[{...record,plannedAmount:'995'}]);assert.equal(p.groups.manual.paired,1);assert.equal(p.groups['shadow:baseline100'].paired,1)});
+test('A rebid or revised deadline cannot label an original-round forecast',()=>{assert.equal(matchActual(record,[{...record,rebid:'001',plannedAmount:'995'}]),undefined);assert.equal(matchActual(record,[{...record,deadline:'2026-01-03T10:00:00+09:00',plannedAmount:'995'}]),undefined)});
