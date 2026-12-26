@@ -119,7 +119,7 @@ def update_followups(root, old, checkpoint, now):
     for path in sorted(root.glob("WATER_OPEN_DETAIL_DATE_CHECK_*.json"))[-8:]:
         try:
             retain(list(scoped_observations(root, path, now)))
-        except (OSError, TypeError, ValueError):
+        except (AttributeError, OSError, TypeError, ValueError):
             continue
 
     window = None
@@ -154,7 +154,7 @@ def update_followups(root, old, checkpoint, now):
     for row in sorted(current.values(), key=lambda item: item["notice_id"]):
         deadline = parse_time(row.get("last_seen_bid_deadline"))
         published = parse_date(row.get("publication_date"))
-        if not published or (deadline and now > deadline + dt.timedelta(days=7)):
+        if not published:
             continue
         followups.append({
             **row,
