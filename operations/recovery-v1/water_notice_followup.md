@@ -73,3 +73,41 @@
          summary = {
              "active_matched": data.get("active_matched"),
 ```
+
+## 첨부 검토가 보류된 공고의 후속 추적
+
+공식 총건수와 고유 공고 수가 일치한 조회에서 공식 진행상태가 확인되고 상세 검토가 보류된 공고는 게시일·마감·상태를 후속 목록에 보존한다. 첨부 검증 및 차수는 미확인으로 유지한다. 당일 목록이 비거나 후속 공고의 게시일이 조회 범위를 벗어나도 기존 항목을 유지한다. 공식 진행상태가 없거나 목록이 불완전하거나 발송 허용으로 표시된 원본은 새 후속 증거로 채택하지 않는다.
+
+```diff
+--- a/water_notice_followup.py
++++ b/water_notice_followup.py
+@@ -138,17 +138,24 @@
+                 row.get("notice_id"): row.get("displayed_status")
+                 for row in proof.get("official_progress", [])
+             }
+-            verified = []
+-            for target in report.get("verified_targets", []):
++            review = report.get("official_document_review") or {}
++            pending = set(review.get("pending_candidates") or [])
++            targets = list(report.get("verified_targets") or [])
++            targets.extend(
++                row for row in report.get("listing") or []
++                if row.get("공고번호") in pending and statuses.get(row.get("공고번호"))
++            )
++            observations = []
++            for target in targets:
+                 notice_id = target.get("공고번호") or ""
+                 publication = parse_date(target.get("게시일"))
+                 deadline = parse_time(target.get("입찰마감일시"))
+                 if NOTICE.fullmatch(notice_id) and publication and window[0] <= publication <= window[1]:
+-                    verified.append(observation(
++                    observations.append(observation(
+                         notice_id, publication, deadline, observed,
+                         statuses.get(notice_id), path.name, digest,
+                     ))
+-            retain(verified)
++            retain(observations)
+ 
+     followups = []
+     for row in sorted(current.values(), key=lambda item: item["notice_id"]):
+```
