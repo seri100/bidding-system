@@ -19,3 +19,57 @@
 - 공식 상세의 발주금액, 기초금액, 추정가격, 순공사원가를 각각 확인한다. 공고 본문의 순공사원가 문구가 다른 금액 필드에 들어갔다면 명시적인 공식 값으로 다시 파싱하고, 같은 원문으로 두 파서를 비교한다. 파일 무결성이나 공식 차수가 확인되지 않은 상태에서는 운영 연계를 보류한다.
 - 처리 이력에 공고 키가 있으면 알림대상 표시와 수신자 유무를 함께 확인한다. 비대상 행에도 처리 키가 남을 수 있다. 실제 발송 여부는 발송 경로와 접수 결과로 따로 확인한다. 내부 기본 차수는 공식 차수 증거로 사용하지 않는다.
 - 과거 영향을 확인할 때 보관한 원본에서 공식 발주금액이 명시된 행을 찾아 순공사원가 문구가 들어간 금액 필드와 대조한다. 여러 회차에 나온 공고는 공고번호로 묶고 회차 수와 공고 수를 각각 기록한다. 현재 읽기 전용 파서에 같은 원문을 입력해 재추출 값을 확인한다. 금액이 분류 기준을 넘나들면 업종·참가조건·수신 규칙과 실제 처리 이력을 함께 확인한 뒤 발송 영향 여부를 판단한다.
+
+## 체크포인트의 중복 오류 정리
+
+상세 검토의 공고별 실패와 오류 요약이 같은 공고 및 같은 사유를 가리키면 사유와 차수를 공고별 실패 기록에 한 번만 저장한다. 다른 오류, 과거 마감 행과 기존 후속 확인 항목은 보존한다. 검증 전체 판정과 운영 발송 권한은 별도로 유지한다. 적용 전 실행 기록기를 백업하고, 보관 원본을 격리 경로에서 재현한 다음 다음 정규 회차의 상태 파일과 NAS 사본을 확인한다.
+
+```diff
+--- a/record_execution.py
++++ b/record_execution.py
+@@ -193,13 +193,21 @@
+         }
+     else:
+         review = data.get("official_document_review") or {}
++        captured_errors = set()
+         for row in review.get("notices") or []:
+-            notices.append({
+-                "notice_id": str(row.get("bid") or row.get("공고번호") or ""),
++            notice = str(row.get("bid") or row.get("공고번호") or "")
++            status = row.get("status")
++            item = {
++                "notice_id": notice,
+                 "revision": str(row.get("official_revision") or row.get("차수") or ""),
+-                "checkpoint_result": "UNVERIFIED",
+-                "review_status": row.get("status"),
+-            })
++                "checkpoint_result": "FAIL" if status == "REVIEW_FAILED" else "UNVERIFIED",
++                "review_status": status,
++            }
++            if status == "REVIEW_FAILED" and isinstance(row.get("error"), str):
++                item["reason"] = row["error"]
++                if notice and item["reason"]:
++                    captured_errors.add((notice, item["reason"]))
++            notices.append(item)
+         for row in data.get("historical_expired_targets") or []:
+             notices.append({
+                 "notice_id": str(row.get("bid") or row.get("공고번호") or ""),
+@@ -209,11 +217,15 @@
+                 "deadline": row.get("입찰마감일시"),
+             })
+         for row in review.get("errors") or []:
++            notice = str(row.get("bid") or "")
++            reason = row.get("error")
++            if isinstance(reason, str) and (notice, reason) in captured_errors:
++                continue
+             notices.append({
+-                "notice_id": str(row.get("bid") or ""),
++                "notice_id": notice,
+                 "revision": "",
+                 "checkpoint_result": "FAIL",
+-                "reason": row.get("error"),
++                "reason": reason,
+             })
+         summary = {
+             "active_matched": data.get("active_matched"),
+```
