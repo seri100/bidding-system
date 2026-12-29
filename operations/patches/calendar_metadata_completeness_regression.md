@@ -26,3 +26,16 @@ This supplements the ownership/deadline verifier. A matching notice ID and openi
 | Re-evaluation of the same valid source and unchanged event | No duplicate event, notification or ledger write |
 
 Before deployment, inspect the actual parser, mapper, renderer and read-only verifier; preserve baseline files and verify the live field mapping using an isolated copy of authorized evidence. Run these cases using synthetic inputs first, then verify an actual scheduled NO_SEND case with matched source digests and the required fields. Follow existing ownership, duplicate guard, change/cancellation and rollback gates. This is a test plan, not a deployed patch or passed execution.
+
+## Extractor completeness and negative-language regressions
+
+A legacy extraction pattern can mistakenly treat any single populated consortium field as complete. Test the following **synthetic** input variants against extraction and the completeness decision separately:
+
+| Input variant | Required behavior |
+| --- | --- |
+| All four explicitly mandatory consortium fields in canonical wording | Extract the region, regional share, method and member minimum; require each value to match its own source clause |
+| Explicit mandatory conditions with whitespace changes (e.g. “지역 업체”, “계약 참여”, “공동이행 방식”, “최소 지분율”) | Recover the values if the clauses are unambiguous; otherwise HOLD with the missing fields identified |
+| One positive method match while the other explicitly mandatory fields are missing | Partial/UNKNOWN, never complete |
+| Negative instruction such as “공동도급은 허용하지 않습니다. 공동이행방식은 적용하지 않습니다.” | Do not interpret the method name alone as positive evidence. Accept non-applicability only if the entire relevant clause is unambiguous; otherwise HOLD |
+
+A read-only replay of a legacy parser against these four synthetic variants returned a full match for the canonical wording, but reported completion for a region-only match, a method-only match, and a method match in negative wording. This establishes a legacy regression to guard against, not a finding about the currently deployed parser. Check source revisions and the subsequent mapper before changing code. Re-run these cases after any correction and retain the official structured minimum bid ratio separately from the consortium parser.
