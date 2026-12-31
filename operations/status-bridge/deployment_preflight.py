@@ -51,7 +51,8 @@ def config_summary(path):
     """Only fixed booleans/counts leave this function, including parse failures."""
     result = {"state": "unverified", "onedrive_remote_count": None,
               "dedicated_remote_present": None, "dedicated_declared_app_scopes": None,
-              "dedicated_personal_drive": None, "parent_private": None}
+              "dedicated_personal_drive": None, "dedicated_app_folder_declared": None,
+              "dedicated_root_folder_override_present": None, "parent_private": None}
     try:
         st = path.lstat()
         parent = path.parent.lstat()
@@ -91,6 +92,12 @@ def config_summary(path):
                 section.get("type") == "onedrive" and
                 set(section.get("access_scopes", "").split()) == SCOPES)
             result["dedicated_personal_drive"] = section.get("drive_type") == "personal"
+            if section.get("type") == "onedrive":
+                mode = section.get("app_folder", "").strip().lower()
+                result["dedicated_app_folder_declared"] = (
+                    True if mode == "true" else False if mode == "false" else None)
+                result["dedicated_root_folder_override_present"] = bool(
+                    section.get("root_folder_id", "").strip())
     except FileNotFoundError:
         result["state"] = "absent"
     except (OSError, UnicodeError, configparser.Error, ValueError):
@@ -101,6 +108,7 @@ def config_summary(path):
 def rclone_summary(deadline, home, runner=safe_run):
     output = {"installed": shutil.which("rclone") is not None, "version": None,
               "help_access_scopes": None, "help_root_folder_id": None,
+              "help_app_folder": None,
               "rclone_env_override_present": any(k.upper().startswith("RCLONE_")
                                                   for k in os.environ),
               "actual_oauth_scopes": "UNVERIFIED", "config_candidates": {}}
@@ -120,8 +128,12 @@ def rclone_summary(deadline, home, runner=safe_run):
         rc, help_text = runner(["rclone", "--config", "/dev/null", "help",
                                 "backend", "onedrive"], deadline)
         if rc == 0:
-            output["help_access_scopes"] = bool(re.search(r"(?m)^\s*(?:#{1,6}\s+)?--onedrive-access-scopes\b", help_text))
-            output["help_root_folder_id"] = bool(re.search(r"(?m)^\s*(?:#{1,6}\s+)?--onedrive-root-folder-id\b", help_text))
+            # Parse only exact option headings; an option's presence is not a
+            # proof of supported release, working OAuth, or usable app root.
+            for option in ("access_scopes", "root_folder_id", "app_folder"):
+                flag = "--onedrive-" + option.replace("_", "-")
+                output["help_" + option] = bool(re.search(
+                    r"(?m)^\s*(?:#{1,6}\s+)?" + re.escape(flag) + r"(?=\s|$)", help_text))
     return output
 
 
