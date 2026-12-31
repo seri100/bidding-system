@@ -63,7 +63,7 @@ def collect(role):
     return {'schema':1,'role':role,'observed_at':dt.datetime.now(KST).isoformat(), 'uptime_seconds':uptime,'root_disk_used_pct':round(100*d.used/d.total,1),'root_disk_free_mib':d.free//(1024*1024),'services':collect_units(role),'g2b_notice':notice() if role=='B' else None,'scope':'operational metadata only; service success is not data-integrity verification'}
 
 def main():
-    parser=argparse.ArgumentParser(); parser.add_argument('--role',choices=['A','B'],required=True); parser.add_argument('--remote',default='bid-status'); parser.add_argument('--publish',action='store_true'); args=parser.parse_args()
+    parser=argparse.ArgumentParser(); parser.add_argument('--role',choices=['A','B'],required=True); parser.add_argument('--remote',default='bid-status-onedrive'); parser.add_argument('--publish',action='store_true'); args=parser.parse_args()
     if not re.fullmatch(r'[a-zA-Z0-9_-]{1,40}',args.remote): parser.error('Invalid remote name')
     os.umask(0o077); BASE.mkdir(parents=True,exist_ok=True)
     with (BASE/'lock').open('a') as lock:
@@ -74,6 +74,10 @@ def main():
             f.write(payload); name=f.name
         dest=BASE/'status.json'; os.replace(name,dest)
         if not args.publish: print('LOCAL SNAPSHOT OK'); return 0
+        rc, remotes=run(['rclone','listremotes','--long'])
+        matches=[line.split() for line in remotes.splitlines() if len(line.split())>=2 and line.split()[0].rstrip(':')==args.remote]
+        if rc or len(matches)!=1 or matches[0][1].lower() != 'onedrive':
+            print('ONEDRIVE REMOTE NOT VERIFIED; UPLOAD BLOCKED'); return 3
         remote=f'{args.remote}:BidServerStatus-{args.role}/status.json'
         flags=['--contimeout','10s','--timeout','30s','--retries','2','--low-level-retries','2']
         rc,_=run(['rclone','copyto',str(dest),remote,*flags],timeout=100)
