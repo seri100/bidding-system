@@ -22,6 +22,8 @@ class PreflightTests(unittest.TestCase):
             self.assertEqual(result["onedrive_remote_count"], 1)
             self.assertTrue(result["dedicated_declared_app_scopes"])
             self.assertTrue(result["dedicated_personal_drive"])
+            self.assertIsNone(result["dedicated_app_folder_declared"])
+            self.assertFalse(result["dedicated_root_folder_override_present"])
             text = json.dumps(result)
             for s in ("SECRET", "PRIVATE_ID", "unrelated-private-name", tmp):
                 self.assertNotIn(s, text)
@@ -107,8 +109,57 @@ class PreflightTests(unittest.TestCase):
             result = p.rclone_summary(100, Path(tmp), runner)
             self.assertTrue(result["help_access_scopes"])
             self.assertTrue(result["help_root_folder_id"])
+            self.assertFalse(result["help_app_folder"])
             self.assertEqual(result["actual_oauth_scopes"], "UNVERIFIED")
             self.assertNotIn("SECRET", json.dumps(result))
+
+    def test_app_folder_feature_detection_exact_and_unobserved(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+                p.shutil, "which", return_value="/bin/rclone"):
+            cases = [(0, "#### --onedrive-app-folder\n", True),
+                     (0, "--onedrive-app-folder bool\n", True),
+                     (0, "#### --onedrive-app-folder-extra\n", False),
+                     (0, "Text mentions --onedrive-app-folder\n", False),
+                     (1, "--onedrive-app-folder\nSECRET", None),
+                     (None, "", None)]
+            for rc, body, expected in cases:
+                with self.subTest(rc=rc, body=body):
+                    def runner(args, deadline):
+                        if "version" in args:
+                            return 0, "rclone v1.60.1-DEV"
+                        return rc, body
+                    result = p.rclone_summary(100, Path(tmp), runner)
+                    self.assertIs(result["help_app_folder"], expected)
+                    self.assertEqual(result["actual_oauth_scopes"], "UNVERIFIED")
+                    self.assertNotIn("SECRET", json.dumps(result))
+
+    def test_app_folder_config_declaration_and_root_override_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            x = Path(tmp) / "rclone.conf"
+            for mode, declared, root in (
+                    ("true", True, "PRIVATE_ROOT"),
+                    ("false", False, ""),
+                    ("invalid", None, "")):
+                with self.subTest(mode=mode):
+                    x.write_text("[bid-status-onedrive]\ntype=onedrive\n"
+                                 f"app_folder={mode}\nroot_folder_id={root}\n"
+                                 "token=PRIVATE_TOKEN\n")
+                    x.chmod(0o600)
+                    result = p.config_summary(x)
+                    self.assertIs(result["dedicated_app_folder_declared"], declared)
+                    self.assertIs(result["dedicated_root_folder_override_present"], bool(root))
+                    self.assertFalse(result["dedicated_declared_app_scopes"])
+                    self.assertNotIn("PRIVATE", json.dumps(result))
+
+    def test_app_folder_wrong_backend_does_not_claim_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            x = Path(tmp) / "rclone.conf"
+            x.write_text("[bid-status-onedrive]\ntype=drive\napp_folder=true\n"
+                         "root_folder_id=PRIVATE_ROOT\n")
+            x.chmod(0o600)
+            result = p.config_summary(x)
+            self.assertIsNone(result["dedicated_app_folder_declared"])
+            self.assertIsNone(result["dedicated_root_folder_override_present"])
 
     def test_wrong_identity_no_inventory(self):
         with patch.object(p.socket, "gethostname", return_value="actual-host"), \
