@@ -212,6 +212,101 @@ def observation_streak(history: list[Assessment], *, now: dt.datetime) -> int:
     return count
 
 
+RECEIPT_KEYS = {"run_id", "role", "sha256", "started_at", "state", "updated_at"}
+RECEIPT_MAX_BYTES = 4096
+
+
+@dataclass(frozen=True)
+class PublicationMatch:
+    state: str  # MATCHED / UNVERIFIED; NOT proof of timer or health
+    reason: str
+    assessment: Assessment | None = None
+    run_id: str | None = None
+
+
+def match_publication(obs: Observation, receipt_raw: bytes, *, role: str,
+                      file_id: str, parent_id: str,
+                      now: dt.datetime) -> PublicationMatch:
+    """Pair an actual independent read with its trusted server-side receipt.
+
+    Caller obtains the complete receipt from the intended server's protected
+    local state/journal and the observation from the pinned private provider
+    object. This checks correspondence, not authenticity, scheduler origin,
+    or healthy collectors. Never synthesize a receipt from the cloud payload.
+    """
+    a = inspect(obs, role=role, file_id=file_id, parent_id=parent_id, now=now)
+    if a.state != "FRESH":
+        return PublicationMatch("UNVERIFIED", "observation_not_fresh")
+    try:
+        need(isinstance(receipt_raw, bytes) and
+             0 < len(receipt_raw) <= RECEIPT_MAX_BYTES, "invalid_receipt_size")
+        try:
+            r = json.loads(receipt_raw.decode("utf-8"), object_pairs_hook=unique_pairs,
+                           parse_constant=lambda _: (_ for _ in ()).throw(Invalid("nonfinite")))
+        except (UnicodeError, json.JSONDecodeError, RecursionError):
+            raise Invalid("invalid_receipt_json") from None
+        need(isinstance(r, dict) and set(r) == RECEIPT_KEYS, "invalid_receipt_fields")
+        need(r["state"] == "upload_readback_ok" and r["role"] == role,
+             "unverified_publication_state_or_role")
+        need(isinstance(r["run_id"], str) and
+             re.fullmatch(r"[0-9a-f]{32}", r["run_id"]) is not None,
+             "invalid_run_id")
+        need(isinstance(r["sha256"], str) and r["sha256"] == a.sha256,
+             "receipt_hash_mismatch")
+        started, updated, current = map(when, (r["started_at"], r["updated_at"], now))
+        # rclone may preserve the local file's mtime. It need not equal the
+        # upload finish timestamp; it must belong to this snapshot/run window.
+        need(a.observed_at - CLOCK_SKEW <= started <= updated
+             and updated - a.observed_at < FRESH
+             and a.observed_at - CLOCK_SKEW <= a.modified_at <= updated + CLOCK_SKEW
+             and updated <= a.read_at + CLOCK_SKEW
+             and updated <= current + CLOCK_SKEW,
+             "receipt_timestamp_mismatch")
+        return PublicationMatch("MATCHED", "matching_bytes_and_receipt", a, r["run_id"])
+    except (Invalid, TypeError, OverflowError, AttributeError) as err:
+        return PublicationMatch("UNVERIFIED", str(err) if isinstance(err, Invalid)
+                                else "invalid_receipt")
+
+
+def matched_publication_streak(history: list[tuple[Observation | None, bytes]], *,
+                               role: str, file_id: str, parent_id: str,
+                               now: dt.datetime) -> int:
+    """Count up to three consecutive distinct receipt/read pairs for ONE role.
+
+    Keep every attempt in chronological order, including failed/missing
+    observations (e.g. (None, b"")). Missing or ambiguous entries reset the
+    streak. Re-read old entries against their own recorded read times, but
+    require the final entry to be fresh now. A count of 3 still requires
+    independent evidence of three timer-triggered invocations (not manual
+    calls), approved OAuth, provider identity/privacy, and recovery testing.
+    This function does not authorize cutover or production writes.
+    """
+    try:
+        current = when(now)
+    except Invalid:
+        return 0
+    seen_runs = set()
+    seen_hashes = set()
+    suffix = []
+    for entry in history:
+        try:
+            obs, raw = entry
+            read = when(obs.read_at)
+            need(read <= current + CLOCK_SKEW, "future_read")
+        except (Invalid, AttributeError, TypeError, ValueError):
+            suffix.clear()
+            continue
+        m = match_publication(obs, raw, role=role, file_id=file_id,
+                              parent_id=parent_id, now=read)
+        if m.state != "MATCHED" or m.run_id in seen_runs or m.assessment.sha256 in seen_hashes:
+            suffix.clear()
+            continue
+        seen_runs.add(m.run_id)
+        seen_hashes.add(m.assessment.sha256)
+        suffix.append(m.assessment)
+    return observation_streak(suffix, now=current)
+
+
 def self_test():
     utc = dt.timezone.utc
     base = dt.datetime(2026, 1, 1, 0, 0, tzinfo=utc)
@@ -278,6 +373,64 @@ def self_test():
     check(observation_streak([c,b,a], now=end) < 3)
     check(observation_streak([a,b,c], now=end+FRESH) == 0)
     check(observation_streak([a,c], now=end) == 1)
+
+    # Receipt/read pairing: fixtures only; never a claim of live publication.
+    def receipt(o, i, **changes):
+        t = base+dt.timedelta(minutes=i)
+        r = {"run_id": f"{i+1:032x}", "role": "B",
+             "sha256": hashlib.sha256(o.raw).hexdigest(),
+             "started_at": t.isoformat(), "updated_at": t.isoformat(),
+             "state": "upload_readback_ok"}
+        r.update(changes)
+        return json.dumps(r).encode()
+    def match(o, r, i=0, role="B"):
+        return match_publication(o, r, role=role, file_id="fixture-file",
+                                 parent_id="fixture-folder",
+                                 now=base+dt.timedelta(minutes=i))
+    o0 = obs(payload())
+    r0 = receipt(o0, 0)
+    check(match(o0,r0).state == "MATCHED")
+    for change in (
+        {"role":"A"}, {"state":"started"}, {"state":"upload_unverified"},
+        {"state":"readback_unverified"}, {"state":"blocked"},
+        {"sha256":"0"*64}, {"run_id":"bad"}, {"run_id":1}, {"token":"fixture"},
+        {"started_at":"2026-01-01T00:00:00"},
+        {"started_at":(base+dt.timedelta(minutes=2)).isoformat()},
+        {"updated_at":(base+dt.timedelta(minutes=2)).isoformat()},
+        {"started_at":(base-dt.timedelta(minutes=2)).isoformat()},
+        {"updated_at":(base-dt.timedelta(seconds=1)).isoformat()},
+    ):
+        check(match(o0,receipt(o0,0,**change)).state == "UNVERIFIED")
+    check(match(o0,b"").state == "UNVERIFIED")
+    check(match(o0,b'{"role":"A","role":"B"}').state == "UNVERIFIED")
+    check(match(o0,b"x"*(RECEIPT_MAX_BYTES+1)).state == "UNVERIFIED")
+    check(match(o0,r0,20).state == "UNVERIFIED")
+    check(match(obs(payload(),fid="wrong"),r0).state == "UNVERIFIED")
+    # Provider mtime can be slightly earlier than receipt start, as rclone
+    # may preserve the just-created local file mtime.
+    shifted = receipt(o0,0,started_at=(base+dt.timedelta(seconds=4)).isoformat(),
+                      updated_at=(base+dt.timedelta(seconds=10)).isoformat())
+    check(match(o0,shifted).state == "MATCHED")
+    oa = obs(payload(role="A"))
+    check(match(oa,receipt(oa,0,role="A"),role="A").state == "MATCHED")
+    pairs = [(obs(payload(i),i),None) for i in (0,10,20)]
+    pairs = [(o,receipt(o,i)) for (o,_),i in zip(pairs,(0,10,20))]
+    def streak(h, i=20):
+        return matched_publication_streak(h, role="B", file_id="fixture-file",
+                                          parent_id="fixture-folder",
+                                          now=base+dt.timedelta(minutes=i))
+    check(streak(pairs) == 3)
+    check(streak([pairs[0]]*3) == 0)
+    check(streak(pairs+[pairs[-1]]) == 0)
+    check(streak([pairs[0],(None,b""),pairs[2]]) == 1)
+    check(streak([pairs[0],pairs[2]]) == 1)
+    check(streak(pairs,40) == 0)
+    check(streak(pairs,0) == 0)
+    check(streak(list(reversed(pairs))) < 3)
+    reuse = receipt(pairs[2][0],20,run_id=f"{11:032x}")
+    check(streak(pairs[:2]+[(pairs[2][0],reuse)]) == 0)
+    check(streak(pairs[:2]+[(pairs[2][0],pairs[1][1])]) == 0)
+    check(streak([(None,b"")]+pairs) == 3)
     print(f"{cases}/{cases} synthetic checks passed; no Drive or server access")
 
 
