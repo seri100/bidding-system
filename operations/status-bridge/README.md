@@ -1,14 +1,86 @@
 # Status bridge (staged, not deployed)
- 
-Read-only health snapshot, deliberately separate from collection and sending. The script never consumes instructions from OneDrive. It only exports allowlisted service metadata, disk/uptime and a small notice health summary; never raw logs, credentials, bids, attachments, IP addresses or recipients.
- 
-1. Verify the target host, existing timers and recovery settings. Do not recreate or restart active collector services. Deploy the reviewed script privately under the intended service user.
-2. Run `python3 status_bridge.py --role A` or `--role B` and inspect only the safe snapshot at `~/.local/state/bid-status-bridge/status.json`.
-3. Configure a dedicated rclone OneDrive remote named `bid-status-onedrive`. Verify the actual OneDrive account (personal or work) and supported least-privilege permissions; prefer an app-specific folder when supported. Do not approve broad default scopes without reviewing and obtaining authorization if needed. The program checks the configured remote type is `onedrive` and refuses any other backend. Follow the headless authorization documentation if needed; keep OAuth tokens local, do not copy them to chat or source control. Do not reuse calendar credentials. Verify the destination account. The script creates separate status file paths for each role under its own private status folder.
-4. Run `python3 status_bridge.py --role A --publish` (or B). Success requires actual upload and exact readback. Confirm that the intended authorized OneDrive reader can independently retrieve the resulting file. If account or scope permissions prevent access, resolve without broadening Drive access by default.
-5. Register a distinct 10-minute timer or cron under the correct user only after the manual check; ensure persistent execution after reboot, no duplicate registrations, bounded runtime and no raw credential logging. Use the existing systemd recovery mechanisms for collector services; this status bridge is not a collector recovery daemon. Treat a missing, stale, or unreadable snapshot as UNVERIFIED, not healthy.
-6. Confirm three scheduled uploads, service stability, no changes to collector/send state, and safe rollback. To roll back, remove only the status bridge's scheduler entry (not existing collectors or data). Retain the local snapshot for inspection.
- 
-Official docs: https://rclone.org/onedrive/ and https://rclone.org/remote_setup/. Tests performed with local mock systemctl/rclone, including successful readback and blocking a non-OneDrive provider; actual server/OAuth/OneDrive and boot recovery tests are outstanding.
 
-2026-12-31: OneDrive replaces the previously planned Google Drive target. No Google Drive data migration, deletion, or calendar changes. No actual cloud authorization or server deployment yet. Independently verify a supported authenticated OneDrive reader before claiming unattended monitoring.
+The bridge publishes only a small, allowlisted server health snapshot. It is separate from collection and sending. It never consumes commands from OneDrive, uploads raw logs, credentials, bids, attachments, IP addresses or recipients, or modifies an existing collector or calendar.
+
+## Deployment gates
+
+1. From an already authorized session, verify the target host, actual local user/home directory, existing service/timer/cron entries, lock usage, disk headroom, recovery status and pending work. Reuse equivalent existing scheduler entries; do not create a duplicate. Do not change any collection/send/NO_SEND path.
+2. Use an explicit separate private rclone config and a dedicated remote called `bid-status-onedrive`. Check the actual target rclone version and its supported OneDrive settings. For a personal Microsoft account, test the app-folder delegated scope `Files.ReadWrite.AppFolder` and `offline_access` only, with a dedicated registered app; do not approve the default broad scopes. The authenticated provider metadata must identify the actual client, drive and app root, and the actual consent must match the intended scopes. A folder path restriction alone does not limit OAuth permissions. If rclone cannot discover/use the app root with these scopes, stop rather than expanding access; evaluate a dedicated Graph app-folder integration instead. The initial authorized Graph `GET /me/drive/special/approot` can create the app folder if absent, so do not issue it as a supposedly side-effect-free check prior to approval.
+3. Use the same approved app identity and intended app root for both roles if the files are to be visible together, with independently authorized server credentials, not copied tokens. Keep these private, separate from other cloud/calendar config. Do not log token data, raw config, authorization URLs/codes or private IDs. Keep the config directory 0700 and dedicated rclone config 0600, owned by the actual service account. No real values belong in source control.
+4. Review actual permitted service names and snapshot fields locally before any upload. Pin reviewed hostname/user, client/drive/app-root IDs from authenticated evidence. The config check is a guard on the declared settings, not evidence of actual scopes. Create the private state directory and verify ownership/mode before launching. No public sharing or Google Drive fallback.
+5. First run as the actual unprivileged service user in local-only mode, after confirming the host/role. Inspect only the safe summary. Example: `python3 status_bridge.py --role A` (substitute the actual role). No upload yet.
+6. Only after gates 1–5 and actual OAuth consent are confirmed, run publication with all required args, as the intended service user. The example systemd service below shows the complete arguments; the same args can be used for a single explicitly authorized manual trial before enabling its timer. Success requires exit 0 AND local publication receipt state `upload_readback_ok` with exact bytes/hash. Exit 75 is lock-busy, not an additional success; exits 1/2/3 or missing/unfinished receipt are unverified. Do not log the provider response or entire config. A successful server readback is not independent reader access.
+7. Use a distinct publisher timer only after a successful manual trial and actual schedule/resource conflict review. Keep the existing collector schedule/recovery and all send paths unchanged. Current target is one publish per 10 minutes. Keep bounded attempts inside the script, no automatic service restart loop, and retry at the next scheduled time. Existing provider upload rights do not establish that an unattended independent reader is available. Independently read the intended private server file with authorized provider access; pin provider file and parent IDs, use the separate readiness validator, compare exact SHA-256/mtime with the server receipt, and reject stale (20 minutes or older), duplicate, missing or partial observations. Verify three distinct scheduled publications and readbacks per role, plus the next automatic execution following a safe non-disruptive failure test. A web login alone is not a server OAuth grant or proof of unattended reading.
+8. Roll back the publisher only: disable/stop its verified timer; if an in-flight publish is ambiguous, first inspect the receipt and avoid duplicate execution. Preserve config, local status, existing cloud files and evidence. Restore only the publisher's previous own configuration if needed. Do not stop, recreate, or modify collectors, NAS, the calendar, or authentication for other apps.
+
+The target files are `BidServerStatus-A/status.json` and `BidServerStatus-B/status.json` inside the verified private app folder. Update only those latest files; do not copy other data or delete cloud versions.
+
+## Staged systemd reference (not an installation script)
+
+These examples are for a system-level timer running under a verified existing local account whose home is actually `/home/<local-user>`. Adapt to the actual host and current systemd version before installation. Prefer the existing supported scheduling pattern if present. Do not enable a second status scheduler; system-level installation is only after the host and required admin authorization are confirmed. No commands below have been run on a target server.
+
+The private directory `~/.config/bid-status-bridge/` contains dedicated `rclone.conf` and `publish.env`. Establish the private state directory `~/.local/state/bid-status-bridge/` before starting. Use owner-only permissions, no symlinks. Place the reviewed script under `~/.local/lib/bid-status-bridge/status_bridge.py`. Only nonsecret verified identifiers belong in `publish.env`; values stay local and must not be copied to the repository. The example is deliberately invalid until filled.
+
+```ini
+# Fill locally from verified identity and provider metadata. No tokens.
+# This is deliberately invalid until all placeholders are replaced.
+BID_STATUS_ROLE=UNSET
+BID_STATUS_HOSTNAME=UNSET
+BID_STATUS_DRIVE_ID=UNSET
+BID_STATUS_APP_ROOT_ID=UNSET
+BID_STATUS_CLIENT_ID=UNSET
+```
+
+Example `bid-status-bridge@.service`:
+```ini
+[Unit]
+Description=Publish allowlisted server status snapshot (%i)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=%i
+Environment=HOME=/home/%i
+EnvironmentFile=/home/%i/.config/bid-status-bridge/publish.env
+WorkingDirectory=/home/%i
+ExecStart=/usr/bin/python3 /home/%i/.local/lib/bid-status-bridge/status_bridge.py --role ${BID_STATUS_ROLE} --publish --config /home/%i/.config/bid-status-bridge/rclone.conf --expected-hostname ${BID_STATUS_HOSTNAME} --expected-user %i --approved-drive-id ${BID_STATUS_DRIVE_ID} --approved-app-root-id ${BID_STATUS_APP_ROOT_ID} --approved-client-id ${BID_STATUS_CLIENT_ID}
+TimeoutStartSec=360s
+TimeoutStopSec=15s
+KillMode=control-group
+Restart=no
+UMask=0077
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/home/%i/.config/bid-status-bridge /home/%i/.local/state/bid-status-bridge
+StandardOutput=journal
+StandardError=journal
+```
+
+Example `bid-status-bridge@.timer`:
+```ini
+[Unit]
+Description=Scheduled server status snapshot (%i)
+
+[Timer]
+# Example phase only. Choose a nonconflicting phase on the actual host.
+OnCalendar=*-*-* *:02/10:00
+AccuracySec=1s
+Persistent=true
+Unit=bid-status-bridge@%i.service
+
+[Install]
+WantedBy=timers.target
+```
+
+The timer phase is only an example; choose nonconflicting actual phases per host, e.g. :02 or :07 modulo 10 minutes. Persistent catch-up can run after a missed interval and needs collision review. An active oneshot is not started again by the timer; the script's local lock protects against separate manual executions. The 360-second service timeout exceeds the bounded 120-second collection and two 100-second copy/readback limits plus remote validation, while remaining shorter than 10 minutes. Inspect the original timer list and choose appropriate offsets. Confirm effective unit configuration, timers and local receipt/journal, not just an exit code. Under the read-only filesystem protection, rclone OAuth refresh can only write the dedicated private configuration path; actual token refresh and read/write path behavior must be tested before enabling unattended operation.
+
+## Verification status
+
+- 2026-12-31: OneDrive replaces the previously planned Google Drive target. No Google Drive data migration, deletion, or calendar changes.
+- The publisher has 23 isolated tests for explicit OneDrive destination, host/account/config guards, bounded calls and byte readback. Reader schema and freshness validation has 31 isolated tests. These are not evidence of real cloud or target-server behavior.
+- The reference service/timer snippets above passed `systemd-analyze verify` in an isolated systemd 257 environment; both example calendar expressions passed `systemd-analyze calendar`. All required publisher CLI options were checked against the reviewed source. No target service was installed, enabled, started or rebooted. Actual service-account paths, systemd version, rclone/OAuth, token refresh, network, scheduled execution and independent reader remain unverified.
+
+Official documentation: https://rclone.org/onedrive/ , https://rclone.org/remote_setup/ , https://learn.microsoft.com/en-us/graph/onedrive-sharepoint-appfolder , https://learn.microsoft.com/onedrive/developer/rest-api/concepts/permissions_reference?view=odsp-graph-online .
