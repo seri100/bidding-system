@@ -109,3 +109,54 @@ Keep the preflight output in the authorized private operational record, never pu
 The adapter still allows at most 30 seconds of checks, each request at most 10 seconds. The parent allows 35 seconds for worker communication, signals only its own worker after timeout, and allows up to two seconds to finish pipe handling and confirm exit. If exit is unconfirmed, the result includes the child PID; do not start another read until that process is reconciled (do not blindly signal a reused PID). OS-level process creation or uninterruptible kernel stalls and caller-side authentication remain outside this deadline, so impose a separate outer orchestration deadline. See the [Python subprocess documentation](https://docs.python.org/3/library/subprocess.html#subprocess.Popen.communicate). No new timer, retry, OAuth acquisition/refresh, provider writes, or SMS path is included. No child is launched on unsupported platforms or invalid inputs.
 
 Run `python3 -B onedrive_bounded_read.py` for 24 isolated checks. They include A/B original-byte and receipt correspondence, stale and changed-item rejection, malformed worker output, actual local sleeping child timeout/exit, and a simulated unconfirmed exit. The prior transport (68), metadata adapter (48) and readiness (64) checks were rerun. No actual DNS/HTTPS/OneDrive/target-server call, grant, receipt, timer or end-to-end independent scheduled verification occurred. The source is staged, not deployed, and cannot establish the publisher's identity or service health.
+
+
+## Current inventory and OAuth prerequisite (2027-01-01)
+
+The inventory collector now merges the system unit-file inventory with the loaded
+unit inventory and discovers the actual configured service target of each
+allowlisted timer. Uninstantiated templates are not execution targets and are
+excluded; a concrete service instance is retained even when it is not currently
+loaded. Failed, missing, unknown or unexpected target observations remain partial.
+The producer and readiness validator recognize the exact systemd
+`SubState=start` observed during normal activation without treating it as a
+successful collector run. The exception applies to that field only, not to other
+state fields. The isolated producer suite is now 33 tests and the readiness
+suite 66 checks. A local collection validated with synthetic provider object IDs
+tests the status schema only, not an authenticated OneDrive read, a publication,
+or collector integrity. Keep target-specific observations in the authorized
+private operational record.
+
+For the Graph alternative, first establish an existing authorized Entra app
+registration environment. Microsoft's
+[app registration quickstart](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app)
+lists an active Azure subscription, an appropriate developer role and a tenant
+as prerequisites. A successful personal OneDrive web sign-in alone is not
+evidence of these prerequisites. Use a dedicated registration supporting
+personal Microsoft accounts only; avoid reusing any registration with broader
+historical consent. Record the application client ID locally after verifying its
+identity and configure just the approved delegated app-folder permission. Do not
+create a subscription, change tenant policy or broaden permissions to unblock
+this work.
+
+Microsoft's [device authorization flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code)
+supports the `consumers` authority and requires the registered client ID. Prefer
+a supported authentication library (MSAL) when compatible with the actual
+server runtime. Start an interactive device authorization request only when the
+account owner is ready, with the dedicated app and explicit
+`Files.ReadWrite.AppFolder` and `offline_access` requested. Follow the
+provider's polling interval and expiry, stop on denial/expiry, and do not
+forward codes, tokens or authorization responses to logs or messages. Check the
+actual granted Graph scopes in the provider token response on initial issuance
+and refresh; do not assume that requested scopes equal granted scopes, or that
+the opaque consumer access token can be decoded as a JWT. Reject broader Graph
+permissions. `offline_access` must be requested for refresh; require working
+refresh capability rather than assuming it from the presence of a scope string.
+See [scope documentation](https://learn.microsoft.com/en-us/entra/identity-platform/scopes-oidc).
+Server A and B and the independent reader need separately verified authorized
+access; do not copy one host's credential cache to another. Only after verifying
+actual consent and ownership/privacy of the authorized app root should the
+fixed role-folder and file bindings be established, with no upload outside
+those bindings. Do not enable a publisher timer before actual confined
+publication/readback and independent reading are demonstrated. No registration,
+OAuth grant, refresh, or live cloud access is claimed by this note.
