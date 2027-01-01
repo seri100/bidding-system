@@ -86,34 +86,73 @@ def atomic_bytes(dest, content):
 
 
 def collect_units(role):
+    """Observe actual system units and timer targets, not uninstantiated templates.
+
+    A template name such as example@.service is not an execution target. An
+    instance may be absent from list-unit-files and currently unloaded, so
+    use the configured timer's Unit property as well as loaded units.
+    This is system manager scope only; failure is partial, never inferred OK.
+    """
     deadline = time.monotonic() + COLLECT_DEADLINE_SECONDS
-    rc, out = run(['systemctl','list-unit-files','--no-legend','--no-pager','--type=timer,service'])
-    if rc: return {'observed':False,'units':{}}
-    names = []
-    for line in out.splitlines():
-        name = line.split()[0] if line.split() else ''
-        if not UNIT_RE.fullmatch(name): continue
-        if name in ('ssh.service','sshd.service','tailscaled.service','cron.service') or (role=='A' and name.startswith(('main_send.','lh6-','bid-nr','bid-d2b','exroad','bid_elec','kepco','water','kiscon'))) or (role=='B' and name.startswith(('bid-b-','bid-sync.','g2b-notice-watch.'))):
-            names.append(name)
-    result = {}
-    unique = sorted(set(names))
-    complete = len(unique) <= 80
-    for name in unique[:80]:
+
+    def query(args):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
+            return 125, ""
+        return run(args, timeout=min(15, remaining))
+
+    def allowed(name):
+        return (UNIT_RE.fullmatch(name) is not None
+                and not name.endswith(("@.service", "@.timer"))
+                and (name in ("ssh.service", "sshd.service", "tailscaled.service", "cron.service")
+                     or (role == "A" and name.startswith(("main_send.", "lh6-", "bid-nr", "bid-d2b", "exroad", "bid_elec", "kepco", "water", "kiscon")))
+                     or (role == "B" and name.startswith(("bid-b-", "bid-sync.", "g2b-notice-watch.")))))
+
+    names = set()
+    complete = True
+    for args in (
+        ["systemctl", "list-unit-files", "--no-legend", "--no-pager", "--type=timer,service"],
+        ["systemctl", "list-units", "--all", "--plain", "--no-legend", "--no-pager", "--type=timer,service"],
+    ):
+        rc, out = query(args)
+        if rc:
             complete = False
-            break
-        rc, val = run(['systemctl','show',name,'--property=LoadState,ActiveState,SubState,UnitFileState,Result,ExecMainStatus,LastTriggerUSec,NextElapseUSecRealtime','--no-pager'], timeout=min(15, remaining))
+            continue
+        for line in out.splitlines():
+            words = line.split()
+            if words and words[0] == "●":
+                words = words[1:]
+            if words and allowed(words[0]):
+                names.add(words[0])
+
+    # Query timer target before selecting concrete service names. Do not
+    # synthesize a service name from a template or use an arbitrary target.
+    for timer in sorted(n for n in names if n.endswith(".timer"))[:80]:
+        rc, target = query(["systemctl", "show", timer, "--property=Unit", "--value", "--no-pager"])
+        if rc or not target.endswith(".service") or not allowed(target):
+            complete = False
+        else:
+            names.add(target)
+
+    result = {}
+    unique = sorted(names)
+    complete = complete and len(unique) <= 80
+    for name in unique[:80]:
+        rc, val = query(["systemctl", "show", name, "--property=LoadState,ActiveState,SubState,UnitFileState,Result,ExecMainStatus,LastTriggerUSec,NextElapseUSecRealtime", "--no-pager"])
         fields = {}
         if not rc:
             for line in val.splitlines():
-                k, _, v = line.partition('=')
-                if k in ('LoadState','ActiveState','SubState','UnitFileState','Result'):
-                    fields[k] = v if v in SAFE_STATES else 'unknown'
-                elif k == 'ExecMainStatus' and re.fullmatch(r'-?\d{1,6}', v): fields[k] = int(v)
-                elif k in ('LastTriggerUSec','NextElapseUSecRealtime') and len(v)<80 and re.fullmatch(r'[A-Za-z0-9 :+\-./]+',v): fields[k] = v
-        result[name] = fields or {'observed':False}
-    return {'observed':complete,'units':result}
+                k, _, v = line.partition("=")
+                if k in ("LoadState", "ActiveState", "SubState", "UnitFileState", "Result"):
+                    fields[k] = v if v in SAFE_STATES or (k == "SubState" and v == "start") else "unknown"
+                elif k == "ExecMainStatus" and re.fullmatch(r"-?\d{1,6}", v):
+                    fields[k] = int(v)
+                elif k in ("LastTriggerUSec", "NextElapseUSecRealtime") and len(v) < 80 and re.fullmatch(r"[A-Za-z0-9 :+\-./]+", v):
+                    fields[k] = v
+        if any(fields.get(k, "unknown") == "unknown" for k in ("LoadState", "ActiveState", "SubState")):
+            complete = False
+        result[name] = fields or {"observed": False}
+    return {"observed": complete, "units": result}
 
 def notice():
     p = HOME/'g2b-notice-watch/status.json'
