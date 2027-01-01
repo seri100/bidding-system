@@ -156,12 +156,98 @@ class TestStatusBridge(unittest.TestCase):
         self.assertEqual(dest.stat().st_mode & 0o077,0)
 
     def test_collect_budget(self):
-        def fake(args,timeout=15,env=None):
-            if "list-unit-files" in args:
-                return 0, "ssh.service enabled"
-            raise AssertionError("deadline should avoid per unit call")
-        with patch.object(bridge,"run",fake),patch.object(bridge.time,"monotonic",side_effect=[0,121]):
+        def fake(args, timeout=15, env=None):
+            raise AssertionError("deadline should avoid calls")
+        with patch.object(bridge,"run",fake),patch.object(bridge.time,"monotonic",side_effect=[0,121,121]):
             self.assertEqual(bridge.collect_units("B"),{"observed":False,"units":{}})
+
+    def unit_fixture(self, *, file_units="", loaded_units="", targets=None,
+                     file_rc=0, loaded_rc=0, failed=None, role="B", states=None):
+        targets = targets or {}
+        failed = failed or set()
+        calls = []
+        def fake(args, timeout=15, env=None):
+            calls.append(args)
+            if "list-unit-files" in args:
+                return file_rc, file_units
+            if "list-units" in args:
+                return loaded_rc, loaded_units
+            if args[1] == "show":
+                unit = args[2]
+                if "--property=Unit" in args:
+                    return (0,targets[unit]) if unit in targets else (1,"")
+                if unit in failed:
+                    return 1,""
+                return 0,(states or {}).get(unit,"LoadState=loaded\nActiveState=active\nSubState=running")
+            raise AssertionError("unexpected query")
+        with patch.object(bridge,"run",fake):
+            result=bridge.collect_units(role)
+        return result,calls
+
+    def test_template_not_observed_but_timer_instance_is(self):
+        result,calls=self.unit_fixture(
+            file_units="bid-b-readonly@.service static\nbid-b-readonly-example.timer enabled",
+            targets={"bid-b-readonly-example.timer":"bid-b-readonly@example.service"})
+        self.assertTrue(result["observed"])
+        self.assertEqual(set(result["units"]),{"bid-b-readonly-example.timer","bid-b-readonly@example.service"})
+        self.assertFalse(any("bid-b-readonly@.service" in c for c in calls))
+
+    def test_loaded_instance_and_file_duplicate_once(self):
+        result,calls=self.unit_fixture(
+            file_units="ssh.service enabled\nbid-b-nosend@.service static",
+            loaded_units="ssh.service loaded active running\n● bid-b-nosend@example.service loaded failed failed")
+        self.assertTrue(result["observed"])
+        self.assertEqual(set(result["units"]),{"ssh.service","bid-b-nosend@example.service"})
+        self.assertEqual(sum(c[:3]==["systemctl","show","ssh.service"] for c in calls),1)
+
+    def test_timer_target_query_failure_partial(self):
+        result,_=self.unit_fixture(file_units="bid-b-example.timer enabled")
+        self.assertFalse(result["observed"])
+        self.assertIn("bid-b-example.timer",result["units"])
+
+    def test_unapproved_timer_target_not_observed(self):
+        result,calls=self.unit_fixture(file_units="bid-b-example.timer enabled",
+            targets={"bid-b-example.timer":"unrelated-private.service"})
+        self.assertFalse(result["observed"])
+        self.assertNotIn("unrelated-private.service",result["units"])
+        self.assertFalse(any("unrelated-private.service" in c for c in calls))
+
+    def test_missing_runtime_inventory_partial(self):
+        result,_=self.unit_fixture(file_units="ssh.service enabled",loaded_rc=1)
+        self.assertFalse(result["observed"])
+        self.assertIn("ssh.service",result["units"])
+
+    def test_failed_real_unit_not_hidden(self):
+        result,_=self.unit_fixture(file_units="bid-nr-example.service static",
+            failed={"bid-nr-example.service"},role="A")
+        self.assertFalse(result["observed"])
+        self.assertEqual(result["units"],{"bid-nr-example.service":{"observed":False}})
+
+    def test_target_already_listed_once(self):
+        result,calls=self.unit_fixture(file_units="bid-b-example.timer enabled\nbid-b-example.service enabled",
+            loaded_units="bid-b-example.service loaded inactive dead",
+            targets={"bid-b-example.timer":"bid-b-example.service"})
+        self.assertTrue(result["observed"])
+        self.assertEqual(sum(c[:3]==["systemctl","show","bid-b-example.service"] for c in calls),1)
+
+    def test_invalid_target_and_template_target_rejected(self):
+        for target in ("bid-b-example@.service","bid-b-example.service\nbid-b-other.service"):
+            result,calls=self.unit_fixture(file_units="bid-b-example.timer enabled",
+                targets={"bid-b-example.timer":target})
+            self.assertFalse(result["observed"])
+            self.assertEqual(set(result["units"]),{"bid-b-example.timer"})
+
+    def test_activating_start_substate(self):
+        result,_=self.unit_fixture(file_units="bid-nr-example.service static",role="A",
+            states={"bid-nr-example.service":"LoadState=loaded\nActiveState=activating\nSubState=start"})
+        self.assertTrue(result["observed"])
+        self.assertEqual(result["units"]["bid-nr-example.service"]["SubState"],"start")
+
+    def test_start_not_valid_loadstate(self):
+        result,_=self.unit_fixture(file_units="bid-nr-example.service static",role="A",
+            states={"bid-nr-example.service":"LoadState=start\nActiveState=activating\nSubState=start"})
+        self.assertFalse(result["observed"])
+        self.assertEqual(result["units"]["bid-nr-example.service"]["LoadState"],"unknown")
 
     def test_local_snapshot_schema(self):
         with patch.object(bridge,"collect_units",return_value={"observed":True,"units":{}}),patch.object(bridge,"notice",return_value={"status":"unobserved"}):
