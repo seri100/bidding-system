@@ -106,6 +106,62 @@ def compare_metadata(record, description, verified_not_applicable=()):
             all(status in {"MATCH", "NOT_APPLICABLE"} for status in result.values()),
             "fields": result, "production_ready": False}
 
+
+# Only an explicit award-floor label plus a percentage is accepted.
+_NR_RATE_LABEL = re.compile(r"낙찰\s*하한\s*(?:율|선)")
+_NR_RATE_VALUE = re.compile(
+    r"\s*(?::\s*|\(\s*(?:추첨\s*평균\s*예정\s*가격|예정\s*가격)\s*대비\s*)?"
+    r"([+-]?\d+(?:\.\d+)?)\s*%(?![\d.])"
+)
+
+def extract_nr_lower_rate(official_text):
+    """Read an explicit NR floor, not any percentage in the notice.
+
+    Input must already be verified against the official attachment by the caller.
+    Conflicting valid claims, an explicitly numeric but invalid floor, and no
+    explicit numeric claim return None. No guesses or production decisions.
+    """
+    if not isinstance(official_text, str):
+        return None
+    text = unicodedata.normalize("NFKC", official_text)
+    values = set()
+    for label in _NR_RATE_LABEL.finditer(text):
+        match = _NR_RATE_VALUE.match(text, label.end())
+        if not match:
+            continue
+        value = Decimal(match.group(1))
+        if not (0 < value <= 100):
+            return None
+        values.add(value)
+    if len(values) != 1:
+        return None
+    return format(next(iter(values)).normalize(), "f") + "%"
+
+def map_nr_verified_metadata(verified_row, official_text):
+    """Map already verified fields into event keys, without writing an event.
+
+    Design, estimate and base are different monetary concepts. Only an
+    explicitly verified base field may populate the base field. The caller
+    must establish notice/revision, attachment digest and row applicability.
+    """
+    if not isinstance(verified_row, dict):
+        verified_row = {}
+    mapped = {}
+    for field, (source_keys, event_keys, kind) in FIELDS.items():
+        entries = [verified_row[k] for k in source_keys if k in verified_row]
+        if field == "lower_rate":
+            rate = extract_nr_lower_rate(official_text)
+            if rate is not None and (not entries or
+                    (len(entries) == 1 and (compact(entries[0]) in UNKNOWN or
+                    normalized(entries[0], kind) == normalized(rate, kind)))):
+                mapped[event_keys[0]] = rate
+        elif len(entries) == 1 and normalized(entries[0], kind) is not None:
+            mapped[event_keys[0]] = entries[0]
+    for key in ("설계금액", "추정가격"):
+        if normalized(verified_row.get(key), "amount") is not None:
+            mapped[key] = verified_row[key]
+    return mapped
+
 def selftest():
     # Synthetic values only. Do not put real notice/event data in source control.
     source = {"하한율": "87.123%", "공동도급지역": "가상지역", "공동도급비율": "42% 이상",
@@ -140,6 +196,24 @@ def selftest():
     check(status(source, event.replace("87.123%", "８７．１２３％"), "lower_rate") == "MATCH")
     check(not compare_metadata(source, "")["metadata_comparison_complete"])
     check(all(x == "MISSING_EVENT" for x in compare_metadata(source, "")["fields"].values()))
+    explicit = "개찰결과 낙찰하한선(추첨평균예정가격 대비 87.123%) 미만"
+    check(extract_nr_lower_rate(explicit) == "87.123%")
+    check(extract_nr_lower_rate("낙찰 하한율: ８７．１２３％") == "87.123%")
+    check(extract_nr_lower_rate("공동도급비율 42% 이상") is None)
+    check(extract_nr_lower_rate(explicit + "\n낙찰하한율: 88.2%") is None)
+    check(extract_nr_lower_rate("낙찰하한율: 101%") is None)
+    check(extract_nr_lower_rate("낙찰하한율: 0%") is None)
+    check(extract_nr_lower_rate(explicit + "\n낙찰하한율: -5%") is None)
+    check(extract_nr_lower_rate(explicit + "\n낙찰하한율: 87.123%") == "87.123%")
+    mapped = map_nr_verified_metadata(dict(source, 설계금액=999, 추정가격=888), explicit)
+    check(mapped["구성원최소지분율"] == "11% 이상" and "구성원별최소지분율" not in mapped)
+    check(mapped["하한율"] == "87.123%" and mapped["공동도급비율"] == "42% 이상")
+    check(mapped["기초금액"] == 123456789 and mapped["설계금액"] == 999)
+    check("기초금액" not in map_nr_verified_metadata({"설계금액":999}, explicit))
+    check("하한율" not in map_nr_verified_metadata({"하한율":"85%"}, explicit))
+    check("하한율" not in map_nr_verified_metadata({"하한율":"87.123%"}, "다른 비율 87.123%"))
+    check("구성원최소지분율" not in map_nr_verified_metadata(
+        {"구성원최소지분율":"11%", "구성원별최소지분율":"11%"}, explicit))
     print("synthetic checks passed:", n)
 
 if __name__ == "__main__":
