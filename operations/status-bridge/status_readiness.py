@@ -146,7 +146,7 @@ def inspect(obs: Observation, *, role: str, file_id: str, parent_id: str,
                 fields.get(key) == "unknown" for key in REQUIRED_UNIT)
             for key, value in fields.items():
                 if key in STATE_KEYS:
-                    need(isinstance(value, str) and value in STATES, "invalid_unit_state")
+                    need(isinstance(value, str) and (value in STATES or (key == "SubState" and value == "start")), "invalid_unit_state")
                 elif key in TIME_KEYS:
                     need(isinstance(value, str) and len(value) < 80
                          and re.fullmatch(r"[A-Za-z0-9 :+\-./]+", value) is not None,
@@ -334,6 +334,11 @@ def self_test():
         assert condition, f"test {cases+1}"
         cases += 1
     check(inspect_at(obs(payload())).state == "FRESH")
+    d = payload(); f = d["services"]["units"]["ssh.service"]
+    f.update(ActiveState="activating", SubState="start")
+    check(inspect_at(obs(d)).state == "FRESH")
+    f["LoadState"] = "start"
+    check(inspect_at(obs(d)).state == "UNVERIFIED")
     check(inspect_at(obs(payload(role="A")), role="A").state == "FRESH")
     check(inspect_at(obs(payload(role="A"))).state == "UNVERIFIED")
     check(inspect_at(obs(payload(), fid="wrong")).state == "UNVERIFIED")
